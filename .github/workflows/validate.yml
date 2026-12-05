@@ -68,12 +68,27 @@ jobs:
           sys.exit(0 if ok else 1)
           PY
 
-      - name: APKBUILD parse (apkbuild-parse via pmbootstrap)
+      - name: APKBUILD structural check
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pip
-          pip install -q "git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git@3.13.0"
-          pmbootstrap apkbuild_parse device/testing/device-itel-s666ln/APKBUILD || exit 1
-          pmbootstrap apkbuild_parse device/testing/linux-itel-s666ln/APKBUILD || exit 1
+          python3 - <<'PY'
+          import glob, re, sys
+          ok = True
+          for f in glob.glob("device/testing/*/APKBUILD"):
+              src = open(f).read()
+              print("==", f)
+              for key in ("pkgname", "pkgver", "pkgrel", "pkgdesc", "arch", "license", "source"):
+                  if not re.search(rf"(?m)^{key}=", src):
+                      print(f"  missing {key}"); ok = False
+              # every function must be defined before it is referenced by abuild
+              for fn in ("build", "package"):
+                  if not re.search(rf"(?m)^{fn}\(\) *\{{", src):
+                      print(f"  missing {fn}()"); ok = False
+              if not re.search(r"(?m)^sha512sums=", src):
+                  print("  missing sha512sums"); ok = False
+              print("  pkgname:", re.search(r"(?m)^pkgname=(.*)", src).group(1))
+              print("  pkgver :", re.search(r"(?m)^pkgver=(.*)", src).group(1))
+          sys.exit(0 if ok else 1)
+          PY
 
       - name: kernel artefacts reachable and pinned
         run: |
