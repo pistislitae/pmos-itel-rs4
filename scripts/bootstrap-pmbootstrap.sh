@@ -19,12 +19,20 @@ log() { printf '\033[1;34m==> %s\033[0m\n' "$*"; }
 
 log "Installing build dependencies"
 sudo apt-get update -qq
-sudo apt-get install -y -qq --no-install-recommends \
-    bzip2 ccache device-tree-compiler git kpartx libarchive-tools \
-    losetup mtools openssl ps tar unzip xz-utils zstd \
-    python3 python3-pip python3-venv qemu-system-arm qemu-utils \
-    android-sdk-libsparse-utils e2fsprogs dosfstools shellcheck socat imagemagick \
-    qemu-efi-aarch64 python3-tomli
+# pmbootstrap needs: git, kpartx, losetup, openssl, ps, tar, chroot, sh
+# (procps/util-linux/kpartx) — install one by one so a single missing package
+# name on a given runner image never aborts the job.
+for pkg in bzip2 ccache device-tree-compiler git kpartx util-linux procps \
+           libarchive-tools mtools openssl tar unzip xz-utils zstd \
+           python3 python3-pip python3-venv qemu-system-arm qemu-utils \
+           e2fsprogs dosfstools android-sdk-libsparse-utils shellcheck socat \
+           imagemagick qemu-efi-aarch64 cpio; do
+    sudo apt-get install -y -qq --no-install-recommends "$pkg" \
+        || echo "WARN: could not install $pkg (continuing)"
+done
+for bin in git losetup kpartx openssl ps tar chroot; do
+    command -v "$bin" >/dev/null || echo "WARN: required host binary missing: $bin"
+done
 
 log "Installing static apk-tools from the Alpine CDN"
 if ! command -v apk.static >/dev/null 2>&1; then
