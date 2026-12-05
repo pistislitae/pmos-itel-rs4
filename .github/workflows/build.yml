@@ -39,7 +39,6 @@ permissions:
   contents: write
 
 env:
-  WORK: $HOME/.pmb
   DEVICE: itel-s666ln
   BUNDLE: ${{ github.workspace }}/bundles/current
 
@@ -55,6 +54,9 @@ jobs:
       UI: ${{ inputs.ui || 'console' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Define WORK
+        run: echo "WORK=$HOME/.pmb" >> "$GITHUB_ENV"
 
       - name: Free disk space
         run: |
@@ -106,9 +108,8 @@ jobs:
 
       - name: Validate packages
         run: |
-          pmbootstrap -p "$APORTS" -q apkbuild_parse device/testing/linux-itel-s666ln/APKBUILD
-          pmbootstrap -p "$APORTS" -q apkbuild_parse device/testing/device-itel-s666ln/APKBUILD
           pmbootstrap -p "$APORTS" -q deviceinfo_parse itel-s666ln | tee /tmp/deviceinfo.txt
+          pmbootstrap -p "$APORTS" -q status
 
       - name: Build aarch64 packages
         run: |
@@ -173,6 +174,9 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+
+      - name: Define WORK
+        run: echo "WORK=$HOME/.pmb" >> "$GITHUB_ENV"
       - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
       - run: ./scripts/bootstrap-pmbootstrap.sh
 
@@ -200,6 +204,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Define WORK
+        run: echo "WORK=$HOME/.pmb" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
