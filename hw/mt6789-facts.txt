@@ -1,0 +1,29 @@
+	model = "MT6789";
+	compatible = "mediatek,MT6789";
+		dsi0 = "/soc/dsi@14013000";
+		bootargs = "console=tty0 root=/dev/ram \t\t\t    loglevel=8 \t\t\t    8250.nr_uarts=4 \t\t\t    androidboot.hardware=mt6789 \t\t\t    initcall_debug=1 transparent_hugepage=never \t\t\t    vmalloc=400M swiotlb=noforce \t\t\t    firmware_class.path=/vendor/firmware page_owner=on pelt=8\t\t\t    loop.max_part=7";
+		atag,videolfb-fb_base_l = "~`P";
+		atag,videolfb-fb_base_h = <0x00>;
+		atag,videolfb-islcmfound = <0x01>;
+		atag,videolfb-islcm_inited = <0x00>;
+		atag,videolfb-fps = <0x1770>;
+		atag,videolfb-vramSize = <0x1be0000>;
+		atag,videolfb-lcmname = "nt36672e_fhdp_dsi_vdo_60hz_jdi_dphy_drv";
+	touch_panel {
+		serial@11002000 {
+		serial@11003000 {
+		ufshci@11270000 {
+			compatible = "mediatek,mt8183-ufshci";
+			clock-names = "ufs", "ufs_mp", "unipro_tick", "unipro_sys", "ufs_aes", "ufsfde_ck", "ufs_ck";
+			mediatek,ufs-qos;
+		mmc@11230000 {
+		mmc@11240000 {
+		dsi@14013000 {
+				compatible = "mediatek,mtk_sec_video_path_support";
+		touch_panel = "/touch_panel";
+		uart0 = "/soc/serial@11002000";
+		uart1 = "/soc/serial@11003000";
+		ufshci = "/soc/ufshci@11270000";
+		mmc0 = "/soc/mmc@11230000";
+		mmc1 = "/soc/mmc@11240000";
+		dsi0 = "/soc/dsi@14013000";

@@ -1,0 +1,111 @@
+# Reference: <https://postmarketos.org/devicepkg>
+#
+# Downstream (vendor) kernel packaging for the itel RS4 (S666LN).
+#
+# ── Why "bundle" and not "compile" ─────────────────────────────────────────
+# MT6789 has no mainline DeviceTree (checked against torvalds/linux up to
+# v7.4-rc5), so this port uses the MediaTek GKI 5.10 vendor kernel. The kernel
+# and its ~400 out-of-tree vendor modules must come from the *same* build: with
+# CONFIG_MODVERSIONS=y the kernel refuses to load a module whose vermagic
+# differs, and the resulting image cannot mount UFS (no rootfs).
+#
+# Public prebuilt sets for this device are inconsistent (verified 2026-12):
+#   KimelaZX/device_itel_S666LN-kernel @ hlcyn            Image=5.10.257  .ko=5.10.226
+#   KimelaZX/device_itel_S666LN-kernel @ sixteen_vanilla  Image=5.10.247  .ko=5.10.226
+#   dns24/kernel_itel_s666ln           @ lineage-21       Image=5.10.226  .ko=5.10.226 (different localversion)
+# so this package consumes a *bundle* directory/tarball and scripts/check-kernel-
+# consistency.sh gates every build. A bundle is produced either by
+#   scripts/fetch-bundle.sh prebuilt        (pinned blob set, CI/self-contained)
+#   scripts/fetch-bundle.sh dump <images>   (your own device's boot/vendor_boot/
+#                                            vendor_dlkm dump — always consistent)
+#
+# Bundle layout:
+#   Image.gz                kernel payload (GKI, boot header v4)
+#   dtb/mt6789.dtb          device tree (MTK ships it prebuilt)
+#   dtbo.img                overlay (2 panels: ft8057s CTC / td4160 HKC)
+#   ramdisk/modules.load    vendor ramdisk module list + *.ko
+#   vendor_dlkm/modules.load vendor_dlkm module list + *.ko
+#   kernel-headers/         (optional) headers for out-of-tree builds
+#   META                    KERNEL_VERSION / MODULE_VERMAGIC / ORIGIN
+#
+# ── Upstream/future references (kernel source trees for MT6789) ────────────
+#   MillenniumOSS/android_kernel_common_android12-5.10  branch chihiro-main
+#       ("KagamiChihiro"; the device trees' COMMON_GKI_PATH=common-kernel/chihiro)
+#   rotteng749-lgtm/KagamiChihiro-Kernel                branch chihiro-rebase
+#   riza220201/kernel_itel_S666LN                       Linux 6.12 GKI
+#   t70-pro-multi-os/android_kernel_mediatek_mt6789(+ -modules) 6.12 Kleaf
+#   iasnezhkov/android_kernel_ikko_mindone              6.12 / 6.18 GKI
+# MT6789 == MT8781 (tablet SKU) == Helio G99 / G99 Ultimate.
+
+pkgname=linux-itel-s666ln
+pkgver=5.10.198
+pkgrel=1
+pkgdesc="MediaTek GKI 5.10 downstream kernel for itel RS4 (S666LN, MT6789/Helio G99)"
+arch="aarch64"
+url="https://github.com/pistislitae/pmos-itel-rs4"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+depends="postmarketos-base"
+makedepends="bash"
+install="$pkgname.post-install"
+
+# The bundle tarball is dropped next to this APKBUILD by
+# scripts/prepare-kernel-aport.sh (prebuilt: pinned GitHub archive URL,
+# dump: tarball built from the user's own images). If the file is already
+# present it is used as-is.
+_bundle="kernel-bundle.tar.gz"
+source="$_bundle"
+builddir="$srcdir/itel-s666ln-bundle"
+
+build() {
+	for _f in Image.gz dtb dtbo.img ramdisk vendor_dlkm META; do
+		[ -e "$builddir/$_f" ] || { echo "ERROR: bundle is missing $_f"; return 1; }
+	done
+	echo "=== bundle META ==="; cat "$builddir/META"
+}
+
+package() {
+	_kver="$(sed -n 's/^KERNEL_VERSION=//p' "$builddir/META")"
+	[ -n "$_kver" ] || _kver="${pkgver}-android12-9"
+	_kerneldir="lib/modules/$_kver"
+
+	install -d "$pkgdir"/boot "$pkgdir"/usr/share/kernel/s666ln "$pkgdir/$_kerneldir"
+
+	# kernel image — boot-deploy globs for vmlinuz*
+	install -Dm644 "$builddir"/Image.gz "$pkgdir"/boot/vmlinuz
+
+	# device trees
+	install -d "$pkgdir"/boot/dtbs/mediatek
+	for _dtb in "$builddir"/dtb/*.dtb; do
+		install -Dm644 "$_dtb" "$pkgdir"/boot/dtbs/mediatek/"$(basename "$_dtb")"
+	done
+	install -Dm644 "$builddir"/dtbo.img "$pkgdir"/boot/dtbo.img
+
+	echo "$_kver" > "$pkgdir"/usr/share/kernel/s666ln/kernel.release
+
+	# vendor modules: ramdisk/*.ko feed the initramfs, vendor_dlkm/* the rootfs
+	for _list in ramdisk vendor_dlkm; do
+		[ -f "$builddir/$_list/modules.load" ] || continue
+		while read -r _mod; do
+			[ -n "$_mod" ] || continue
+			if [ -f "$builddir/$_list/$_mod" ]; then
+				install -Dm644 "$builddir/$_list/$_mod" "$pkgdir/$_kerneldir/$_mod"
+			else
+				echo "WARN: listed but not in bundle: $_list/$_mod" >&2
+			fi
+		done < "$builddir/$_list/modules.load"
+	done
+	echo "packaged modules: $(find "$pkgdir/$_kerneldir" -name '*.ko' | wc -l)"
+
+	if [ -d "$builddir/kernel-headers" ]; then
+		install -d "$pkgdir"/usr/src
+		cp -a "$builddir"/kernel-headers "$pkgdir"/usr/src/linux-headers-"$_kver"
+	fi
+}
+
+post_install() {
+	_kver="$(cat /usr/share/kernel/s666ln/kernel.release 2>/dev/null)"
+	[ -n "$_kver" ] && { depmod -a "$_kver" 2>/dev/null || true; }
+}
+
+sha512sums="SKIP"

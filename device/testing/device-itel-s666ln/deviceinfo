@@ -1,0 +1,67 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Please use double quotes only. You can source this file in shell scripts.
+#
+# itel RS4 — itel S666LN — MT6789/MT8781 Helio G99 Ultimate
+# All values verified against the stock Android 13 boot/vendor images:
+#   - fstab.mt6789 (Evolution-X-Devices/device_itel_S666LN, branch bka)
+#   - BoardConfig.mk (same tree)
+#   - mt6789.dtb + dtbo.img (KimelaZX/device_itel_S666LN-kernel @ hlcyn)
+
+deviceinfo_format_version="0"
+deviceinfo_name="itel RS4"
+deviceinfo_manufacturer="itel"
+deviceinfo_codename="itel-s666ln"
+deviceinfo_year="2023"
+deviceinfo_arch="aarch64"
+
+# Device related
+deviceinfo_chassis="handset"
+deviceinfo_drm="true"
+deviceinfo_screen_width="720"
+deviceinfo_screen_height="1612"
+deviceinfo_external_storage="true"
+deviceinfo_keyboard="false"
+deviceinfo_getty="ttyS0;115200"
+deviceinfo_swap_size_recommended="3072"
+deviceinfo_zram_swap_algo="lzo-rle"
+
+# Bootloader / boot image
+#
+# The vendor LK uses Android boot image header v4: the kernel (GKI Image.gz)
+# lives in boot.img together with the appended DTB, while the initramfs and
+# the vendor cmdline live in vendor_boot.img. boot-deploy generates both.
+#   BOARD_BOOT_HEADER_VERSION   := 4
+#   BOARD_KERNEL_PAGESIZE       := 4096
+#   BOARD_KERNEL_BASE           := 0x3fff8000
+#   BOARD_KERNEL_OFFSET         := 0x00008000
+#   BOARD_KERNEL_TAGS_OFFSET    := 0x07c88000
+#   BOARD_DTB_OFFSET            := 0x07c88000
+deviceinfo_dtb="mediatek/mt6789"
+deviceinfo_header_version="4"
+deviceinfo_flash_pagesize="4096"
+deviceinfo_generate_bootimg="true"
+deviceinfo_flash_offset_base="0x3fff8000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x01000000"
+deviceinfo_flash_offset_tags="0x07c88000"
+
+# Flashing: the RS4 is a MediaTek device. Fastboot on MTK is usually locked
+# behind a signed LK; mtkclient (BROM/preloader exploit) is the reliable path.
+# Tested partition names (by-name): boot, vendor_boot, dtbo, vbmeta,
+# super (dynamic: system/system_ext/product/vendor/vendor_dlkm/odm_dlkm),
+# userdata, metadata.
+deviceinfo_flash_method="mtkclient"
+deviceinfo_flash_mtkclient_partition_kernel="boot"
+deviceinfo_flash_mtkclient_partition_vendor_boot="vendor_boot"
+deviceinfo_flash_mtkclient_partition_dtbo="dtbo"
+deviceinfo_flash_mtkclient_partition_vbmeta="vbmeta"
+deviceinfo_flash_mtkclient_partition_rootfs="userdata"
+
+# fallback for devices/units where fastboot is unlocked (fastboot flash boot
+# for header v4 devices expects the vendor_boot image too)
+deviceinfo_flash_fastboot_partition_kernel="boot"
+deviceinfo_flash_fastboot_partition_vendor_boot="vendor_boot"
+deviceinfo_flash_fastboot_partition_dtbo="dtbo"
+deviceinfo_flash_fastboot_partition_vbmeta="vbmeta"
+
+deviceinfo_super_partitions="system system_ext product vendor vendor_dlkm odm_dlkm"

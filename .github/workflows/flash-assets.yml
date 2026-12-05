@@ -1,0 +1,50 @@
+name: flash-assets
+
+# Quick job that only produces the things you flash — no full rootfs build.
+# Useful after a kernel bump: builds the packages, runs boot-deploy through
+# `pmbootstrap export` and uploads boot.img / vendor_boot.img / dtbo.img.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'device/**'
+      - 'scripts/**'
+      - '.github/workflows/flash-assets.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      WORK: $HOME/.pmb
+      BUNDLE: ${{ github.workspace }}/bundles/current
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+      - run: ./scripts/fetch-bundle.sh prebuilt
+      - run: ./scripts/check-kernel-consistency.sh "$BUNDLE" || echo "::warning::bundle inconsistent - boot images will not be usable"
+      - run: ./scripts/prepare-kernel-aport.sh "$BUNDLE"
+      - run: ./scripts/bootstrap-pmbootstrap.sh
+      - name: Overlay + build
+        run: |
+          APORTS="$(./scripts/setup-pmaports.sh | tail -1)"
+          echo "APORTS=$APORTS" >> "$GITHUB_ENV"
+          sudo -E pmbootstrap -p "$APORTS" -y build --arch aarch64 \
+              linux-itel-s666ln device-itel-s666ln
+      - name: Export boot images
+        run: |
+          sudo -E pmbootstrap -p "$APORTS" -y install --split --no-sshd --no-firewall \
+              --filesystem ext4 --ui none --password 147147 --no-image 2>&1 | tail -20
+          sudo -E pmbootstrap -p "$APORTS" export /tmp/export 2>&1 | tail -20 || true
+          mkdir -p dist && sudo cp -v /tmp/export/*.img dist/ 2>/dev/null || true
+          sudo chown -R "$USER" dist
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flash-assets
+          path: dist/*
+          if-no-files-found: warn

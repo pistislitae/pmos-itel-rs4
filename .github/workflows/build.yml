@@ -1,0 +1,217 @@
+name: build
+
+# Full aarch64 build of the postmarketOS port for the itel RS4 (S666LN):
+#   1. resolve a consistent kernel bundle (prebuilt blob set or your own dump)
+#   2. build linux-itel-s666ln + device-itel-s666ln for aarch64
+#   3. assemble the rootfs and let boot-deploy produce boot.img/vendor_boot.img
+#      (Android boot header v4) exactly as the stock LK expects
+#   4. boot the packaged kernel + initramfs in QEMU to prove it reaches userspace
+#   5. (vm job) build a *generic* postmarketOS image for the same kernel line and
+#      boot it to a login prompt in QEMU — fully usable without the phone
+#   6. upload everything + (on tags) publish a GitHub release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ui:
+        description: "UI to build into the image"
+        default: console
+        type: choice
+        options: [console, none, sway, phosh, plasma-mobile, gnome-mobile, xfce4]
+      skip_qemu:
+        description: "Skip the QEMU kernel smoke test"
+        default: false
+        type: boolean
+      bundle:
+        description: "Kernel bundle source: prebuilt | artifact:<name> | bundle-url"
+        default: prebuilt
+  push:
+    branches: [main]
+    tags: ['v*']
+  schedule:
+    - cron: '23 2 * * 3'
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  WORK: $HOME/.pmb
+  DEVICE: itel-s666ln
+  BUNDLE: ${{ github.workspace }}/bundles/current
+
+jobs:
+  # --------------------------------------------------------------------------
+  # 1+2+3 - packages and boot images
+  # --------------------------------------------------------------------------
+  packages:
+    name: Build packages (${{ inputs.ui || 'console' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      UI: ${{ inputs.ui || 'console' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      /usr/local/lib/node_modules /usr/share/swift || true
+          df -h /
+
+      - name: Resolve kernel bundle
+        run: |
+          SRC="${{ inputs.bundle }}"
+          case "$SRC" in
+            ""|prebuilt)
+              OUT="$BUNDLE" ./scripts/fetch-bundle.sh prebuilt ;;
+            artifact:*)
+              echo "bundle artifacts are downloaded by the caller workflow" ;;
+            http*)
+              mkdir -p "$BUNDLE" && curl -fsSL "$SRC" | tar -xz -C "$BUNDLE" --strip-components=1 ;;
+            *)
+              echo "unknown bundle source: $SRC"; exit 1 ;;
+          esac
+          test -f "$BUNDLE/META" && cat "$BUNDLE/META"
+
+      - name: Consistency gate (kernel vs modules vermagic)
+        run: ./scripts/check-kernel-consistency.sh "$BUNDLE" | tee /tmp/consistency.log
+
+      - name: Prepare kernel aport
+        run: ./scripts/prepare-kernel-aport.sh "$BUNDLE"
+
+      - name: Bootstrap pmbootstrap
+        run: ./scripts/bootstrap-pmbootstrap.sh
+
+      - name: Overlay packages into pmaports
+        run: |
+          APORTS="$(./scripts/setup-pmaports.sh | tail -1)"
+          echo "APORTS=$APORTS" >> "$GITHUB_ENV"
+          echo "$APORTS"
+
+      - name: Validate packages
+        run: |
+          pmbootstrap -p "$APORTS" -q apkbuild_parse device/testing/linux-itel-s666ln/APKBUILD
+          pmbootstrap -p "$APORTS" -q apkbuild_parse device/testing/device-itel-s666ln/APKBUILD
+          pmbootstrap -p "$APORTS" -q deviceinfo_parse itel-s666ln | tee /tmp/deviceinfo.txt
+
+      - name: Build aarch64 packages
+        run: |
+          set -o pipefail
+          sudo -E pmbootstrap -p "$APORTS" -y build --arch aarch64 \
+              linux-itel-s666ln device-itel-s666ln 2>&1 | tee /tmp/build.log
+
+      - name: Install rootfs + generate boot images
+        run: |
+          set -o pipefail
+          sudo -E pmbootstrap -p "$APORTS" -y install \
+              --split --filesystem ext4 --ui "$UI" --no-sshd --no-firewall \
+              --password 147147 --no-recommends 2>&1 | tee /tmp/install.log
+          sudo find "$WORK/images" -maxdepth 2 -type f -printf '%p %s\n' || true
+
+      - name: X-ray boot images (header v4 + vendor_boot)
+        run: |
+          IMG="$(sudo find "$WORK" -maxdepth 3 -name 'itel-s666ln*.img' | head -1)"
+          echo "rootfs image: $IMG"
+          LOOP="$(sudo losetup -Pf --show "$IMG")"
+          sudo mkdir -p /mnt/pmos
+          sudo mount "${LOOP}p1" /mnt/pmos
+          echo "=== /boot ==="; sudo ls -l /mnt/pmos
+          sudo python3 - <<'PY'
+          import glob, os, struct
+          def u32(b,o): return struct.unpack("<I", b[o:o+4])[0]
+          for p in sorted(glob.glob("/mnt/pmos/*boot*.img")):
+              d=open(p,'rb').read(4096); m=d[:8]; print(os.path.basename(p), m, os.path.getsize(p))
+              if m==b"ANDROID!": print("   hdr",u32(d,40),"pagesize",u32(d,36),"kernel",u32(d,8),"ramdisk",u32(d,12))
+              if m==b"VNDRBOOT": print("   vnd hdr",u32(d,8),"pagesize",u32(d,12),"vramdisk",u32(d,24))
+          PY
+          sudo cp -a /mnt/pmos/boot.img /mnt/pmos/vendor_boot.img /mnt/pmos/dtbo.img /tmp/ 2>/dev/null || sudo cp -a /mnt/pmos/*.img /tmp/ 2>/dev/null || true
+          sudo umount /mnt/pmos; sudo losetup -d "$LOOP"
+          ls -l /tmp/*boot*.img /tmp/dtbo.img 2>/dev/null || true
+
+      - name: QEMU boot test of the packaged kernel
+        if: ${{ !inputs.skip_qemu }}
+        run: ./scripts/qemu-boot-test.sh 2>&1 | tee /tmp/qemu.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packages-${{ env.UI }}
+          path: |
+            ${{ env.WORK }}/packages/**/*.apk
+            ${{ env.WORK }}/images/*.img
+            /tmp/boot.img
+            /tmp/vendor_boot.img
+            /tmp/dtbo.img
+            /tmp/qemu*.log
+            /tmp/*.log
+            /tmp/consistency.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # --------------------------------------------------------------------------
+  # 5 - boot a full postmarketOS in QEMU: verification without the device
+  # --------------------------------------------------------------------------
+  vm:
+    name: QEMU full-system boot (no phone needed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+      - run: ./scripts/bootstrap-pmbootstrap.sh
+
+      - name: Build generic aarch64 VM image with the same kernel line
+        run: set -o pipefail; ./scripts/qemu-fullboot.sh 2>&1 | tee /tmp/qemu-full.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-fullboot
+          path: |
+            /tmp/qemu-full*.log
+            /tmp/qemu-full*.png
+            /tmp/postmarketOS-export/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  # --------------------------------------------------------------------------
+  # 6 - publish a release on tags
+  # --------------------------------------------------------------------------
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [packages]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect flashable images
+        run: |
+          mkdir -p dist
+          find artifacts -name 'boot.img' -exec cp {} dist/ \;
+          find artifacts -name 'vendor_boot.img' -exec cp {} dist/ \;
+          find artifacts -name 'dtbo.img' -exec cp {} dist/ \;
+          find artifacts -name '*.apk' -exec cp {} dist/ \;
+          find artifacts -name '*.img' -size +100M -exec cp {} dist/ \;
+          ( cd dist && sha256sum * > SHA256SUMS && ls -lh )
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            postmarketOS (downstream port) for the itel RS4 — S666LN / MT6789 Helio G99.
+
+            Artefacts in this release:
+              * `boot.img`, `vendor_boot.img`, `dtbo.img` — boot header v4, flash with mtkclient
+              * `*.apk` — `linux-itel-s666ln`, `device-itel-s666ln` for aarch64
+              * `itel-s666ln.img` — full disk image (if built)
+              * `SHA256SUMS`
+
+            Read README.md for the flashing procedure and the current hardware matrix.

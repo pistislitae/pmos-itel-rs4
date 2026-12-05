@@ -1,0 +1,18 @@
+# Modules required to mount the rootfs on the itel RS4 (MT6789, UFS 2.2).
+# Order matters: pinctrl/clk first, then the storage stack.
+# The vendor ramdisk list is the authoritative one (ramdisk/modules.load in
+# KimelaZX/device_itel_S666LN-kernel); this is the boot-critical subset.
+pinctrl-mtk-v2
+pinctrl-mt6789
+clk-common
+clk-mt6789
+mtk-pmic-wrap
+mt6358-regulator
+regmap-spmi
+mtk-spmi-pmic
+mtk-mmc
+cqhci
+phy-mtk-ufs
+ufs-mediatek-mod
+rpmb
+rpmb-mtk

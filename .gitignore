@@ -1,0 +1,8 @@
+bundles/
+dist/
+stock-backup/
+kernel-bundle.tar.gz
+device/testing/linux-itel-s666ln/kernel-bundle.tar.gz
+*.apk
+*.img
+__pycache__/

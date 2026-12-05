@@ -1,0 +1,9 @@
+# udev rules for the itel RS4 (MT6789)
+# MTK exposes the serial console and the charger through the dwc3/musb glue;
+# give the pmOS user access to them without a login-time ACL dance.
+KERNEL=="ttyS0", TAG+="uaccess"
+KERNEL=="ttyGS0", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{name}=="fts_ts", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{name}=="NVTCapacitiveTouchScreen", TAG+="uaccess"
+# mtk charger / battery sysfs is used by upower and the shell's battery applet
+SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TAG+="uaccess"

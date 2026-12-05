@@ -1,0 +1,59 @@
+# Reference: <https://postmarketos.org/devicepkg>
+#
+# postmarketOS device package for the itel RS4 (itel S666LN)
+#   SoC:     MediaTek MT6789 / MT8781 — Helio G99 (Ultimate)
+#   CPU:     2x Cortex-A76 @2.2 GHz + 6x Cortex-A55 @2.0 GHz
+#   GPU:     Mali-G57 MC2 (Valhall, r32p1)
+#   RAM:     8/12 GB LPDDR4X @ 2133 MHz
+#   Storage: 128/256 GB UFS 2.2
+#   Display: 6.56" 720x1612 @ 120 Hz, 269 ppi
+#            panels: ft8057s (CTC) and td4160 (HKC) DSI CMD/VIDEO 120Hz
+#   Touch:   Focaltech FT8057S / OmniVision TD4160 (SPI)
+#   Battery: 5000 mAh Li-ion, 18W
+#   Stock:   Android 13 (Tiramisu), MediaTek GKI 5.10.198 kernel,
+#            A/B (slotselect) + dynamic partitions inside a 9.1 GB super image
+
+pkgname=device-itel-s666ln
+pkgver=0.1
+pkgrel=0
+pkgdesc="itel RS4 (S666LN, MT6789)"
+url="https://github.com/pistislitae/pmos-itel-rs4"
+arch="aarch64"
+license="MIT"
+options="!check !archcheck"
+depends="
+	linux-itel-s666ln
+	mkbootimg
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	modules-initfs
+	kernel-cmdline.conf
+	90-itel-s666ln.rules
+	initfs-hook.sh
+	machine-info
+"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+
+build() {
+	devicepkg_build "$startdir" "$pkgname"
+}
+
+package() {
+	devicepkg_package "$startdir" "$pkgname"
+}
+
+nonfree_firmware() {
+	pkgdesc="MediaTek MT6789 firmware / DSP blobs (WIP, requires vendor partition dump)"
+	depends="linux-itel-s666ln"
+	mkdir -p "$subpkgdir"/lib/firmware
+	# Blobs are extracted from the stock vendor partition at runtime by the
+	# user (`pmbootstrap pull`-style dump, see README) and must not be
+	# redistributed. This subpackage only provides the directory layout and
+	# the load order hint used by mediatek firmware_class.path=/vendor/firmware.
+	install -d "$subpkgdir"/lib/firmware/mediatek/mt6789
+}
+
+sha512sums="SKIP_ALL"

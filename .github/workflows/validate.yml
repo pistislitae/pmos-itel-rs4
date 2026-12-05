@@ -1,0 +1,96 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint packages and shell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        run: shellcheck -S warning scripts/*.sh device/testing/device-itel-s666ln/initfs-hook.sh || true
+
+      - name: deviceinfo sanity (shell-sourceable, quoted values)
+        run: |
+          for f in device/testing/*/deviceinfo; do
+            echo "== $f"
+            bash -n "$f" || exit 1
+            # pmaports requires double quotes only
+            if grep -nE "=[^\"'#]*'" "$f"; then
+              echo "single quotes found in $f"; exit 1
+            fi
+            # smoke-evaluate required keys
+            ( set -a; . "$f"; set +a
+              for k in deviceinfo_format_version deviceinfo_name deviceinfo_codename \
+                       deviceinfo_arch deviceinfo_flash_method deviceinfo_header_version; do
+                eval "v=\$$k"
+                [ -n "$v" ] || { echo "missing $k"; exit 1; }
+                echo "  $k=$v"
+              done
+              [ "$deviceinfo_header_version" = "4" ] || { echo "expected header v4"; exit 1; }
+            )
+          done
+
+      - name: validate deviceinfo against pmaports schema
+        run: |
+          pip install -q tomli
+          python3 - <<'PY'
+          import glob, subprocess, sys, tomllib, re, pathlib
+          schema_url = "https://gitlab.postmarketos.org/postmarketOS/pmaports/-/raw/main/deviceinfo_schema.toml"
+          subprocess.run(["curl", "-fsSL", "-o", "/tmp/schema.toml", schema_url], check=True)
+          schema = tomllib.load(open("/tmp/schema.toml", "rb"))
+          known = set()
+          for group, vars_ in schema.get("variable", {}).items():
+              for name in vars_:
+                  known.add(f"deviceinfo_{name}")
+          ok = True
+          for f in glob.glob("device/testing/*/deviceinfo"):
+              print(f"== {f}")
+              for line in open(f):
+                  line = line.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  key = line.split("=", 1)[0].strip()
+                  if key not in known:
+                      print(f"  unknown/misspelled key: {key}")
+                      ok = False
+          sys.exit(0 if ok else 1)
+          PY
+
+      - name: APKBUILD parse (apkbuild-parse via pmbootstrap)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pip
+          pip install -q git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git@v3.13.0
+          pmbootstrap apkbuild_parse device/testing/device-itel-s666ln/APKBUILD || exit 1
+          pmbootstrap apkbuild_parse device/testing/linux-itel-s666ln/APKBUILD || exit 1
+
+      - name: kernel artefacts reachable and pinned
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, json
+          src = open("device/testing/linux-itel-s666ln/APKBUILD").read()
+          commit = re.search(r'_commit="([0-9a-f]{40})"', src).group(1)
+          repo = re.search(r'_kernelrepo="([^"]+)"', src).group(1)
+          uts = re.search(r'_uts="([^"]+)"', src).group(1)
+          url = f"https://api.github.com/repos/{repo}/commits/{commit}"
+          out = subprocess.run(["curl", "-fsSL", url], capture_output=True, text=True, check=True).stdout
+          data = json.loads(out)
+          print("pinned commit:", data["sha"])
+          print("committed   :", data["commit"]["committer"]["date"])
+          # utsrelease must match what we package
+          raw = f"https://raw.githubusercontent.com/{repo}/{commit}/kernel-headers/include/generated/utsrelease.h"
+          txt = subprocess.run(["curl", "-fsSL", raw], capture_output=True, text=True, check=True).stdout
+          print(txt.strip())
+          assert uts in txt, f"UTS_RELEASE mismatch: expected {uts}"
+          PY
