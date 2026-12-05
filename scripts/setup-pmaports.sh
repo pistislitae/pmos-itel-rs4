@@ -27,6 +27,19 @@ else
     log "Reusing existing pmaports clone at $APORTS"
 fi
 
+# pmbootstrap 3.13 resolves the "upstream" remote of the aports tree and then
+# reads channels.cfg from "<remote>/<branch>". It only recognises legacy mirror
+# URLs (gitlab.nura.eco / gitlab.com), not the current canonical
+# gitlab.postmarketos.org one. Register such a remote *and* make sure its
+# remote-tracking ref exists, otherwise channels.cfg cannot be read.
+if ! git -C "$APORTS" remote | grep -qx nura; then
+    git -C "$APORTS" remote add nura https://gitlab.postmarketos.org/postmarketos/pmaports.git
+fi
+BRANCH="$(git -C "$APORTS" rev-parse --abbrev-ref HEAD)"
+git -C "$APORTS" update-ref "refs/remotes/nura/$BRANCH" "$(git -C "$APORTS" rev-parse HEAD)"
+git -C "$APORTS" symbolic-ref refs/remotes/nura/HEAD "refs/remotes/nura/$BRANCH" 2>/dev/null || \
+    git -C "$APORTS" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/main" 2>/dev/null || true
+
 if [ -n "$PMAPORTS_COMMIT" ]; then
     log "Checking out pinned pmaports commit $PMAPORTS_COMMIT"
     git -C "$APORTS" fetch -q --depth 1 origin "$PMAPORTS_COMMIT" || true
