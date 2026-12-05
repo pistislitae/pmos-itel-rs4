@@ -54,7 +54,11 @@ if ! command -v pmbootstrap >/dev/null 2>&1; then
     # authoritative source.
     "$HOME/.pmbootstrap-venv/bin/pip" install -q --upgrade pip
     "$HOME/.pmbootstrap-venv/bin/pip" install -q \
-        "git+https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git@v${PMB_VERSION}"
+        "git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git@${PMB_REF}" || {
+            echo "WARN: pmbootstrap ref $PMB_REF unavailable, using default branch"
+            "$HOME/.pmbootstrap-venv/bin/pip" install -q \
+                "git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git"
+        }
     sudo ln -sf "$HOME/.pmbootstrap-venv/bin/pmbootstrap" /usr/local/bin/pmbootstrap
 fi
 pmbootstrap --version
