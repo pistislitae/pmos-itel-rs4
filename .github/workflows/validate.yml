@@ -71,7 +71,7 @@ jobs:
       - name: APKBUILD parse (apkbuild-parse via pmbootstrap)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-pip
-          pip install -q git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git@v3.13.0
+          pip install -q "git+https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git@3.13.0"
           pmbootstrap apkbuild_parse device/testing/device-itel-s666ln/APKBUILD || exit 1
           pmbootstrap apkbuild_parse device/testing/linux-itel-s666ln/APKBUILD || exit 1
 

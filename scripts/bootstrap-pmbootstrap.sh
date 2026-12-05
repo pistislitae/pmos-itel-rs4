@@ -11,7 +11,7 @@
 # Usage: source scripts/bootstrap-pmbootstrap.sh  (or run it directly)
 set -euo pipefail
 
-PMB_VERSION="${PMB_VERSION:-3.13.0}"
+PMB_REF="${PMB_REF:-3.13.0}"   # git tag (note: no leading "v" upstream)
 PMAPORTS_BRANCH="${PMAPORTS_BRANCH:-main}"
 WORK="${WORK:-$HOME/.pmb}"
 
@@ -39,7 +39,7 @@ fi
 sudo ln -sf /usr/local/bin/apk.static /usr/local/bin/apk
 apk --version
 
-log "Installing pmbootstrap $PMB_VERSION into a venv"
+log "Installing pmbootstrap $PMB_REF into a venv"
 if ! command -v pmbootstrap >/dev/null 2>&1; then
     python3 -m venv "$HOME/.pmbootstrap-venv"
     # pmbootstrap is published on PyPI but lags behind; the git tag is the
